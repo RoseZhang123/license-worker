@@ -2,7 +2,6 @@ import { randomBytes } from "node:crypto";
 
 const GROUPS = [
   { prefix: "AE-PM", plan: "PERSONAL_MONTHLY", mode: "consumer", count: 20 },
-  { prefix: "AE-PY", plan: "PERSONAL_YEARLY", mode: "consumer", count: 20 },
   { prefix: "AE-EM", plan: "ENTERPRISE_MONTHLY", mode: "enterprise", count: 20 },
   { prefix: "AE-EY", plan: "ENTERPRISE_YEARLY", mode: "enterprise", count: 20 }
 ];

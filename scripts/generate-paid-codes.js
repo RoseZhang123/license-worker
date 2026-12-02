@@ -2,7 +2,6 @@ import { randomBytes } from "node:crypto";
 
 const PLAN_DEFS = {
   PERSONAL_MONTHLY: { prefix: "AE-PM", mode: "consumer" },
-  PERSONAL_YEARLY: { prefix: "AE-PY", mode: "consumer" },
   ENTERPRISE_MONTHLY: { prefix: "AE-EM", mode: "enterprise" },
   ENTERPRISE_YEARLY: { prefix: "AE-EY", mode: "enterprise" }
 };
@@ -10,7 +9,7 @@ const PLAN_DEFS = {
 function usage() {
   console.error([
     "Usage:",
-    "  node scripts/generate-paid-codes.js --plan PERSONAL_YEARLY --count 5 --note \"launch batch\" > paid-codes.sql",
+    "  node scripts/generate-paid-codes.js --plan ENTERPRISE_MONTHLY --count 5 --note \"launch batch\" > paid-codes.sql",
     "",
     "Plans:",
     `  ${Object.keys(PLAN_DEFS).join(", ")}`,

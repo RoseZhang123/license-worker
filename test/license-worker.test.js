@@ -183,7 +183,7 @@ function assertActivationSeedSqlMatchesSchema(seedSql, label) {
   }
 
   const rows = insert[2].trim().split(/\),\s*\n\s*\(/);
-  assert.ok(rows.length >= 80, `${label} 应包含 80 个 internal testing codes`);
+  assert.ok(rows.length >= 60, `${label} 应包含至少 60 个 internal testing codes（3 个套餐 × 20；个人版年付已取消）`);
   for (const row of rows) {
     const cleaned = row.replace(/^\(/, "").replace(/\),?$/, "");
     assert.equal(splitSqlValues(cleaned).length, seedColumns.length,
@@ -208,7 +208,7 @@ test("local seed-codes.sql matches activation_codes schema columns", {
 test("issue-unused-code dry-run reserves existing code or creates a bound replacement", () => {
   const output = execFileSync("node", [
     "scripts/issue-unused-code.js",
-    "--plan", "PERSONAL_YEARLY",
+    "--plan", "PERSONAL_MONTHLY",
     "--email", "Buyer@Example.com",
     "--dry-run"
   ], {
@@ -220,12 +220,12 @@ test("issue-unused-code dry-run reserves existing code or creates a bound replac
     "script should first reserve an unused unassigned stock code for the purchase email");
   assert.match(output, /INSERT INTO activation_codes \(code, plan, mode, status, created_at, buyer_email, note\)/,
     "script should create a new bound code when no unused stock code is available");
-  assert.match(output, /'PERSONAL_YEARLY'/);
+  assert.match(output, /'PERSONAL_MONTHLY'/);
   assert.match(output, /'consumer'/);
 });
 
 test("normalizeCode removes spaces and hyphens", () => {
-  assert.equal(__TEST_HOOKS__.normalizeCode(" ae-py-abcd-1234 "), "AEPYABCD1234");
+  assert.equal(__TEST_HOOKS__.normalizeCode(" ae-pm-abcd-1234 "), "AEPMABCD1234");
 });
 
 test("normalizeEmail lowercases valid purchase email and rejects invalid values", () => {
@@ -239,41 +239,45 @@ test("normalizeDeviceId accepts extension device ids only", () => {
   assert.equal(__TEST_HOOKS__.normalizeDeviceId("dev_nothex"), "");
 });
 
-test("plan period uses calendar month and calendar year", () => {
+test("plan period: personal is a 7-day trial, enterprise uses calendar month / year", () => {
   const jan31 = new Date("2026-01-31T12:00:00.000Z");
   const leapDay = new Date("2024-02-29T12:00:00.000Z");
 
   assert.equal(
     __TEST_HOOKS__.addPlanPeriod(jan31, "PERSONAL_MONTHLY").toISOString(),
+    "2026-02-07T12:00:00.000Z"
+  );
+  assert.equal(
+    __TEST_HOOKS__.addPlanPeriod(jan31, "ENTERPRISE_MONTHLY").toISOString(),
     "2026-02-28T12:00:00.000Z"
   );
   assert.equal(
-    __TEST_HOOKS__.addPlanPeriod(leapDay, "PERSONAL_YEARLY").toISOString(),
+    __TEST_HOOKS__.addPlanPeriod(leapDay, "ENTERPRISE_YEARLY").toISOString(),
     "2025-02-28T12:00:00.000Z"
   );
 });
 
 test("activate redeems an unused code and creates an email-bound license", async () => {
   const db = new FakeD1();
-  db.addCode("AEPYABCD1234", {
-    plan: "PERSONAL_YEARLY",
+  db.addCode("AEPMABCD1234", {
+    plan: "PERSONAL_MONTHLY",
     buyer_email: "student@example.com"
   });
 
   const response = await worker.fetch(post("/api/license/activate", {
-    code: "AE-PY-ABCD-1234",
+    code: "AE-PM-ABCD-1234",
     email: "Student@Example.com"
   }), env(db));
   const body = await readJson(response);
 
   assert.equal(response.status, 200);
   assert.equal(body.ok, true);
-  assert.equal(body.license.plan, "PERSONAL_YEARLY");
+  assert.equal(body.license.plan, "PERSONAL_MONTHLY");
   assert.equal(body.license.mode, "consumer");
   assert.equal(body.license.buyer_email, "student@example.com");
-  assert.equal(db.activationCodes.get("AEPYABCD1234").status, "used");
-  assert.equal(db.activationCodes.get("AEPYABCD1234").buyer_email, "student@example.com");
-  assert.equal(db.activationCodes.get("AEPYABCD1234").device_id, DEVICE_A);
+  assert.equal(db.activationCodes.get("AEPMABCD1234").status, "used");
+  assert.equal(db.activationCodes.get("AEPMABCD1234").buyer_email, "student@example.com");
+  assert.equal(db.activationCodes.get("AEPMABCD1234").device_id, DEVICE_A);
   assert.equal(db.licenses.size, 1);
   assert.equal([...db.licenses.values()][0].device_id, DEVICE_A);
 });
@@ -347,17 +351,17 @@ test("activate rejects missing or invalid device ids", async () => {
 
 test("activate enforces pre-assigned purchase email on unused codes", async () => {
   const db = new FakeD1();
-  db.addCode("AEPYASSIGNED01", {
-    plan: "PERSONAL_YEARLY",
+  db.addCode("AEPMASSIGNED01", {
+    plan: "PERSONAL_MONTHLY",
     buyer_email: "buyer@example.com"
   });
 
   const wrongResponse = await worker.fetch(post("/api/license/activate", {
-    code: "AE-PY-ASSIGNED-01",
+    code: "AE-PM-ASSIGNED-01",
     email: "other@example.com"
   }), env(db));
   const rightResponse = await worker.fetch(post("/api/license/activate", {
-    code: "AE-PY-ASSIGNED-01",
+    code: "AE-PM-ASSIGNED-01",
     email: "BUYER@example.com"
   }), env(db));
   const right = await readJson(rightResponse);
@@ -427,7 +431,7 @@ test("verify marks expired licenses as expired", async () => {
 test("license renewal is an operator-side license update, not a public code endpoint", async () => {
   const response = await worker.fetch(post("/api/license/renew", {
     license_id: "lic_active",
-    code: "AE-PY-RENEW-001",
+    code: "AE-PM-RENEW-001",
     email: "student@example.com"
   }), env());
 
@@ -438,7 +442,7 @@ test("license renewal is an operator-side license update, not a public code endp
 test("renew-license dry-run extends licenses without consuming activation codes", () => {
   const output = execFileSync("node", [
     "scripts/renew-license.js",
-    "--plan", "PERSONAL_YEARLY",
+    "--plan", "PERSONAL_MONTHLY",
     "--email", "Buyer@Example.com",
     "--license-id", "lic_target",
     "--dry-run"
@@ -448,11 +452,11 @@ test("renew-license dry-run extends licenses without consuming activation codes"
   });
 
   assert.match(output, /UPDATE licenses/);
-  assert.match(output, /plan = 'PERSONAL_YEARLY'/);
+  assert.match(output, /plan = 'PERSONAL_MONTHLY'/);
   assert.match(output, /buyer_email = 'buyer@example\.com'/);
   assert.match(output, /mode = 'consumer'/);
   assert.match(output, /license_id = 'lic_target'/);
-  assert.match(output, /\+12 months/);
+  assert.match(output, /\+7 days/);
   assert.match(output, /WHEN datetime\(expires_at\) > datetime\('now'\)/);
   assert.doesNotMatch(output, /UPDATE activation_codes/);
 });
