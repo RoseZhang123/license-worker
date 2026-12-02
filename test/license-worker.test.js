@@ -239,13 +239,13 @@ test("normalizeDeviceId accepts extension device ids only", () => {
   assert.equal(__TEST_HOOKS__.normalizeDeviceId("dev_nothex"), "");
 });
 
-test("plan period: personal is a 7-day trial, enterprise uses calendar month / year", () => {
+test("plan period: personal is a 3-day trial, enterprise uses calendar month / year", () => {
   const jan31 = new Date("2026-01-31T12:00:00.000Z");
   const leapDay = new Date("2024-02-29T12:00:00.000Z");
 
   assert.equal(
     __TEST_HOOKS__.addPlanPeriod(jan31, "PERSONAL_MONTHLY").toISOString(),
-    "2026-02-07T12:00:00.000Z"
+    "2026-02-03T12:00:00.000Z"
   );
   assert.equal(
     __TEST_HOOKS__.addPlanPeriod(jan31, "ENTERPRISE_MONTHLY").toISOString(),
@@ -456,7 +456,7 @@ test("renew-license dry-run extends licenses without consuming activation codes"
   assert.match(output, /buyer_email = 'buyer@example\.com'/);
   assert.match(output, /mode = 'consumer'/);
   assert.match(output, /license_id = 'lic_target'/);
-  assert.match(output, /\+7 days/);
+  assert.match(output, /\+3 days/);
   assert.match(output, /WHEN datetime\(expires_at\) > datetime\('now'\)/);
   assert.doesNotMatch(output, /UPDATE activation_codes/);
 });

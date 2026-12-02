@@ -150,7 +150,7 @@ function parseWranglerJsonRows(output) {
 }
 
 // 根据冲突行判定是否拒绝发码。返回 { blocked, message }。
-// 个人版是给机构的 7 天试用（2026-12-01）：试用过的邮箱买企业版是主要成交路径，
+// 个人版是给机构的 3 天试用（2026-12-01）：试用过的邮箱买企业版是主要成交路径，
 // 所以发企业版码时不把该邮箱的个人版记录（试用 license / 已用码 / 未用码）当冲突。
 // 续费脚本按 mode 找 license，企业版和个人版不会混，一邮箱续费仍无歧义。
 function isPersonalPlan(plan) {

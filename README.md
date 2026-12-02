@@ -159,7 +159,7 @@ support lookup.
 
 | Plan | Mode | Period from activation |
 |---|---|---|
-| `PERSONAL_MONTHLY` | consumer | **7 days** — personal edition is a trial for institutions (2026-12-01). The id keeps its old name because issued codes and the extension rely on it. |
+| `PERSONAL_MONTHLY` | consumer | **3 days** — personal edition is a trial for institutions (2026-12-01; shortened from 7 to 3 days the same day). The id keeps its old name because issued codes and the extension rely on it. |
 | `ENTERPRISE_MONTHLY` | enterprise | 1 calendar month |
 | `ENTERPRISE_YEARLY` | enterprise | 12 calendar months |
 

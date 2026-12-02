@@ -1,8 +1,8 @@
 import { execFileSync } from "node:child_process";
 
 const PLAN_DEFS = {
-  // 个人版是 7 天试用（与 worker addPlanPeriod 一致）；个人版年付已取消（2026-12-01）
-  PERSONAL_MONTHLY: { mode: "consumer", days: 7 },
+  // 个人版是 3 天试用（与 worker addPlanPeriod 一致）；个人版年付已取消（2026-12-01）
+  PERSONAL_MONTHLY: { mode: "consumer", days: 3 },
   ENTERPRISE_MONTHLY: { mode: "enterprise", months: 1 },
   ENTERPRISE_YEARLY: { mode: "enterprise", months: 12 }
 };
