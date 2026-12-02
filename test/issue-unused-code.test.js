@@ -52,7 +52,7 @@ function runIssue(args, env) {
 
 test("evaluateEmailConflicts: 全新 email(无冲突行) → 放行", () => {
   const verdict = __TEST_HOOKS__.evaluateEmailConflicts([], {
-    plan: "PERSONAL_YEARLY",
+    plan: "ENTERPRISE_YEARLY",
     email: "new@example.com"
   });
   assert.equal(verdict.blocked, false);
@@ -61,16 +61,16 @@ test("evaluateEmailConflicts: 全新 email(无冲突行) → 放行", () => {
 test("evaluateEmailConflicts: 同 plan 未用码不出现在冲突行 → 放行(幂等由 reserve 保留)", () => {
   // 冲突查询只回 active_license / other_plan_code / used_code;同 plan 未用码不查回。
   const verdict = __TEST_HOOKS__.evaluateEmailConflicts([], {
-    plan: "PERSONAL_YEARLY",
+    plan: "ENTERPRISE_YEARLY",
     email: "same@example.com"
   });
   assert.equal(verdict.blocked, false);
 });
 
 test("evaluateEmailConflicts: 有 active license → 拒绝 + 提示 renew", () => {
-  const rows = [{ kind: "active_license", plan: "PERSONAL_MONTHLY", ref: "lic_abc", status: "active" }];
+  const rows = [{ kind: "active_license", plan: "ENTERPRISE_MONTHLY", ref: "lic_abc", status: "active" }];
   const verdict = __TEST_HOOKS__.evaluateEmailConflicts(rows, {
-    plan: "PERSONAL_YEARLY",
+    plan: "ENTERPRISE_YEARLY",
     email: "has-license@example.com"
   });
   assert.equal(verdict.blocked, true);
@@ -80,20 +80,20 @@ test("evaluateEmailConflicts: 有 active license → 拒绝 + 提示 renew", () 
 });
 
 test("evaluateEmailConflicts: 有不同 plan 的未用码 → 拒绝", () => {
-  const rows = [{ kind: "other_plan_code", plan: "PERSONAL_MONTHLY", ref: "AEPMXXXX", status: "unused" }];
+  const rows = [{ kind: "other_plan_code", plan: "ENTERPRISE_MONTHLY", ref: "AEEMXXXX", status: "unused" }];
   const verdict = __TEST_HOOKS__.evaluateEmailConflicts(rows, {
-    plan: "PERSONAL_YEARLY",
+    plan: "ENTERPRISE_YEARLY",
     email: "other-plan@example.com"
   });
   assert.equal(verdict.blocked, true);
   assert.match(verdict.message, /一个邮箱只能一个 plan/);
-  assert.match(verdict.message, /AEPMXXXX/);
+  assert.match(verdict.message, /AEEMXXXX/);
 });
 
 test("evaluateEmailConflicts: 有 used 码但无 active license → 保守拒绝", () => {
-  const rows = [{ kind: "used_code", plan: "PERSONAL_YEARLY", ref: "AEPYUSED1", status: "used" }];
+  const rows = [{ kind: "used_code", plan: "ENTERPRISE_YEARLY", ref: "AEEYUSED1", status: "used" }];
   const verdict = __TEST_HOOKS__.evaluateEmailConflicts(rows, {
-    plan: "PERSONAL_YEARLY",
+    plan: "ENTERPRISE_YEARLY",
     email: "used@example.com"
   });
   assert.equal(verdict.blocked, true);
@@ -102,15 +102,55 @@ test("evaluateEmailConflicts: 有 used 码但无 active license → 保守拒绝
 
 test("evaluateEmailConflicts: active license 优先于 used/other-plan 报告", () => {
   const rows = [
-    { kind: "used_code", plan: "PERSONAL_YEARLY", ref: "AEPYUSED1", status: "used" },
-    { kind: "active_license", plan: "PERSONAL_YEARLY", ref: "lic_win", status: "active" }
+    { kind: "used_code", plan: "ENTERPRISE_YEARLY", ref: "AEEYUSED1", status: "used" },
+    { kind: "active_license", plan: "ENTERPRISE_YEARLY", ref: "lic_win", status: "active" }
   ];
   const verdict = __TEST_HOOKS__.evaluateEmailConflicts(rows, {
-    plan: "PERSONAL_YEARLY",
+    plan: "ENTERPRISE_YEARLY",
     email: "both@example.com"
   });
   assert.equal(verdict.blocked, true);
   assert.match(verdict.message, /lic_win/);
+});
+
+// ---- 个人版（试用）升级到企业版（2026-12-01） ----
+
+for (const [label, row] of [
+  ["试用中（active license）", { kind: "active_license", plan: "PERSONAL_MONTHLY", ref: "lic_trial", status: "active" }],
+  ["试用已过期（used 码）", { kind: "used_code", plan: "PERSONAL_MONTHLY", ref: "AEPMUSED1", status: "used" }],
+  ["试用码没激活（unused 码）", { kind: "other_plan_code", plan: "PERSONAL_MONTHLY", ref: "AEPMUNUSED", status: "unused" }],
+  ["旧个人版年付", { kind: "active_license", plan: "PERSONAL_YEARLY", ref: "lic_py", status: "active" }]
+]) {
+  test(`evaluateEmailConflicts: 个人版${label} → 发企业版码放行并列出试用记录`, () => {
+    for (const plan of ["ENTERPRISE_MONTHLY", "ENTERPRISE_YEARLY"]) {
+      const verdict = __TEST_HOOKS__.evaluateEmailConflicts([row], { plan, email: "trial@example.com" });
+      assert.equal(verdict.blocked, false, `${plan}: ${verdict.message}`);
+      assert.match(verdict.message, /升级到企业版/);
+      assert.match(verdict.message, new RegExp(row.ref));
+    }
+  });
+}
+
+test("evaluateEmailConflicts: 个人版记录不影响对企业版记录的拦截", () => {
+  const rows = [
+    { kind: "used_code", plan: "PERSONAL_MONTHLY", ref: "AEPMUSED1", status: "used" },
+    { kind: "active_license", plan: "ENTERPRISE_MONTHLY", ref: "lic_ent", status: "active" }
+  ];
+  const verdict = __TEST_HOOKS__.evaluateEmailConflicts(rows, { plan: "ENTERPRISE_YEARLY", email: "both@example.com" });
+  assert.equal(verdict.blocked, true);
+  assert.match(verdict.message, /lic_ent/);
+});
+
+test("evaluateEmailConflicts: 反方向（有企业版再发个人版）仍拒绝", () => {
+  const rows = [{ kind: "active_license", plan: "ENTERPRISE_MONTHLY", ref: "lic_ent", status: "active" }];
+  const verdict = __TEST_HOOKS__.evaluateEmailConflicts(rows, { plan: "PERSONAL_MONTHLY", email: "ent@example.com" });
+  assert.equal(verdict.blocked, true);
+});
+
+test("evaluateEmailConflicts: 个人版再发个人版仍拒绝（试用不能靠重发续命）", () => {
+  const rows = [{ kind: "used_code", plan: "PERSONAL_MONTHLY", ref: "AEPMUSED1", status: "used" }];
+  const verdict = __TEST_HOOKS__.evaluateEmailConflicts(rows, { plan: "PERSONAL_MONTHLY", email: "again@example.com" });
+  assert.equal(verdict.blocked, true);
 });
 
 test("parseWranglerJsonRows: 兼容数组包裹与单对象两种 wrangler 输出", () => {
@@ -123,9 +163,9 @@ test("parseWranglerJsonRows: 兼容数组包裹与单对象两种 wrangler 输�
 });
 
 test("buildConflictCheckSql: 覆盖 active license / 不同 plan 未用码 / used 码三类", () => {
-  const sql = __TEST_HOOKS__.buildConflictCheckSql({ plan: "PERSONAL_YEARLY", email: "x@y.com" });
+  const sql = __TEST_HOOKS__.buildConflictCheckSql({ plan: "ENTERPRISE_YEARLY", email: "x@y.com" });
   assert.match(sql, /FROM licenses[\s\S]*status = 'active'/);
-  assert.match(sql, /FROM activation_codes[\s\S]*status = 'unused' AND plan != 'PERSONAL_YEARLY'/);
+  assert.match(sql, /FROM activation_codes[\s\S]*status = 'unused' AND plan != 'ENTERPRISE_YEARLY'/);
   assert.match(sql, /FROM activation_codes[\s\S]*status = 'used'/);
   assert.match(sql, /buyer_email = 'x@y\.com'/);
 });
@@ -135,12 +175,12 @@ test("buildConflictCheckSql: 覆盖 active license / 不同 plan 未用码 / use
 test("CLI: ① 同 email + 同 plan 未用码 → 返回该码(幂等,退出 0)", () => {
   const { env, cleanup } = withFakeWrangler({
     conflictRows: [], // 同 plan 未用码不算冲突
-    reserveCode: "AEPYEXISTINGCODE0"
+    reserveCode: "AEEYEXISTINGCODE0"
   });
   try {
-    const r = runIssue(["--plan", "PERSONAL_YEARLY", "--email", "same@example.com"], env);
+    const r = runIssue(["--plan", "ENTERPRISE_YEARLY", "--email", "same@example.com"], env);
     assert.equal(r.status, 0, r.stderr);
-    assert.match(r.stdout, /AE-PY-EXIS/); // reserve 命中的已存在码被打印
+    assert.match(r.stdout, /AE-EY-EXIS/); // reserve 命中的已存在码被打印
   } finally {
     cleanup();
   }
@@ -148,14 +188,14 @@ test("CLI: ① 同 email + 同 plan 未用码 → 返回该码(幂等,退出 0)"
 
 test("CLI: ② email 有 active license → 拒绝 + 非 0 退出", () => {
   const { env, cleanup } = withFakeWrangler({
-    conflictRows: [{ kind: "active_license", plan: "PERSONAL_MONTHLY", ref: "lic_x", status: "active" }]
+    conflictRows: [{ kind: "active_license", plan: "ENTERPRISE_MONTHLY", ref: "lic_x", status: "active" }]
   });
   try {
-    const r = runIssue(["--plan", "PERSONAL_YEARLY", "--email", "has@example.com"], env);
+    const r = runIssue(["--plan", "ENTERPRISE_YEARLY", "--email", "has@example.com"], env);
     assert.notEqual(r.status, 0);
     assert.match(r.stderr, /拒绝发码/);
     assert.match(r.stderr, /licenses:renew/);
-    assert.doesNotMatch(r.stdout, /AE-PY/); // 没有发出任何码
+    assert.doesNotMatch(r.stdout, /AE-EY/); // 没有发出任何码
   } finally {
     cleanup();
   }
@@ -163,13 +203,13 @@ test("CLI: ② email 有 active license → 拒绝 + 非 0 退出", () => {
 
 test("CLI: ③ email 有不同 plan 未用码 → 拒绝 + 非 0 退出", () => {
   const { env, cleanup } = withFakeWrangler({
-    conflictRows: [{ kind: "other_plan_code", plan: "PERSONAL_MONTHLY", ref: "AEPMOTHER", status: "unused" }]
+    conflictRows: [{ kind: "other_plan_code", plan: "ENTERPRISE_MONTHLY", ref: "AEEMOTHER", status: "unused" }]
   });
   try {
-    const r = runIssue(["--plan", "PERSONAL_YEARLY", "--email", "otherplan@example.com"], env);
+    const r = runIssue(["--plan", "ENTERPRISE_YEARLY", "--email", "otherplan@example.com"], env);
     assert.notEqual(r.status, 0);
     assert.match(r.stderr, /一个邮箱只能一个 plan/);
-    assert.doesNotMatch(r.stdout, /AE-PY/);
+    assert.doesNotMatch(r.stdout, /AE-EY/);
   } finally {
     cleanup();
   }
@@ -179,12 +219,28 @@ test("CLI: ④ 全新 email → 正常发码(退出 0)", () => {
   const { env, cleanup } = withFakeWrangler({
     conflictRows: [],
     reserveCode: null,          // 无库存可 reserve
-    createCode: "AEPYNEWCODE00001"
+    createCode: "AEEYNEWCODE00001"
   });
   try {
-    const r = runIssue(["--plan", "PERSONAL_YEARLY", "--email", "brandnew@example.com"], env);
+    const r = runIssue(["--plan", "ENTERPRISE_YEARLY", "--email", "brandnew@example.com"], env);
     assert.equal(r.status, 0, r.stderr);
-    assert.match(r.stdout, /AE-PY-NEWC/);
+    assert.match(r.stdout, /AE-EY-NEWC/);
+  } finally {
+    cleanup();
+  }
+});
+
+test("CLI: ⑥ 试用过个人版的邮箱发企业版码 → 放行发码(退出 0)", () => {
+  const { env, cleanup } = withFakeWrangler({
+    conflictRows: [{ kind: "used_code", plan: "PERSONAL_MONTHLY", ref: "AEPMUSED1", status: "used" }],
+    reserveCode: null,
+    createCode: "AEEMUPGRADE00001"
+  });
+  try {
+    const r = runIssue(["--plan", "ENTERPRISE_MONTHLY", "--email", "trial@example.com"], env);
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stderr, /升级到企业版/);
+    assert.match(r.stdout, /AE-EM-UPGR/);
   } finally {
     cleanup();
   }
@@ -192,15 +248,15 @@ test("CLI: ④ 全新 email → 正常发码(退出 0)", () => {
 
 test("CLI: ⑤ --force → 绕过冲突检查,即使有 active license 也发码", () => {
   const { env, cleanup } = withFakeWrangler({
-    conflictRows: [{ kind: "active_license", plan: "PERSONAL_MONTHLY", ref: "lic_x", status: "active" }],
+    conflictRows: [{ kind: "active_license", plan: "ENTERPRISE_MONTHLY", ref: "lic_x", status: "active" }],
     reserveCode: null,
-    createCode: "AEPYFORCED00001"
+    createCode: "AEEYFORCED00001"
   });
   try {
-    const r = runIssue(["--plan", "PERSONAL_YEARLY", "--email", "forced@example.com", "--force"], env);
+    const r = runIssue(["--plan", "ENTERPRISE_YEARLY", "--email", "forced@example.com", "--force"], env);
     assert.equal(r.status, 0, r.stderr);
     assert.match(r.stderr, /--force/);
-    assert.match(r.stdout, /AE-PY-FORC/);
+    assert.match(r.stdout, /AE-EY-FORC/);
   } finally {
     cleanup();
   }

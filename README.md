@@ -19,7 +19,7 @@ Request:
 
 ```json
 {
-  "code": "AE-PY-XXXX-XXXX",
+  "code": "AE-PM-XXXX-XXXX",
   "email": "buyer@example.com",
   "device_id": "dev_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
   "extension_version": "0.1.0"
@@ -34,10 +34,10 @@ Success:
   "license": {
     "license_id": "lic_xxx",
     "mode": "consumer",
-    "plan": "PERSONAL_YEARLY",
+    "plan": "PERSONAL_MONTHLY",
     "buyer_email": "buyer@example.com",
     "activated_at": "2026-05-30T00:00:00.000Z",
-    "expires_at": "2027-05-30T00:00:00.000Z",
+    "expires_at": "2026-06-06T00:00:00.000Z",
     "status": "active"
   }
 }
@@ -63,9 +63,9 @@ Success:
   "license": {
     "license_id": "lic_xxx",
     "mode": "consumer",
-    "plan": "PERSONAL_YEARLY",
+    "plan": "PERSONAL_MONTHLY",
     "activated_at": "2026-05-30T00:00:00.000Z",
-    "expires_at": "2027-05-30T00:00:00.000Z",
+    "expires_at": "2026-06-06T00:00:00.000Z",
     "status": "active"
   }
 }
@@ -155,6 +155,17 @@ The database stores normalized codes without spaces or hyphens. The seed script
 keeps the hyphenated display code in the `note` column for manual sending and
 support lookup.
 
+## Plans
+
+| Plan | Mode | Period from activation |
+|---|---|---|
+| `PERSONAL_MONTHLY` | consumer | **3 days** — personal edition is a trial for institutions (2026-12-01; shortened from 7 to 3 days the same day). The id keeps its old name because issued codes and the extension rely on it. |
+| `ENTERPRISE_MONTHLY` | enterprise | 1 calendar month |
+| `ENTERPRISE_YEARLY` | enterprise | 12 calendar months |
+
+`PERSONAL_YEARLY` was discontinued on 2026-12-01: the scripts no longer issue or
+renew it. Licenses already activated on it keep their expiry.
+
 ## Manual paid code operations
 
 These scripts live under `backend/license-worker/` and are not part of the
@@ -164,7 +175,7 @@ After payment is confirmed, issue one code for the buyer email and print the
 hyphenated code to send:
 
 ```bash
-npm run codes:issue -- --plan PERSONAL_YEARLY --email buyer@example.com
+npm run codes:issue -- --plan ENTERPRISE_MONTHLY --email buyer@example.com
 ```
 
 `codes:issue` first returns an unused code already bound to the same email and
@@ -186,6 +197,7 @@ exit) to issue a second code when the email:
 | An unused code for a **different** plan | 🚫 Refused — one email can hold only one plan |
 | A **used** code but **no active license** (expired/anomalous) | 🚫 Refused — renew or use a different email |
 | Nothing | ✅ Issues normally |
+| Only **personal (trial)** records, and you are issuing an **enterprise** plan | ✅ Issues — trial → enterprise upgrade (2026-12-01). The trial license is left alone and expires on its own; renewals key on mode, so the email still maps to one enterprise license |
 
 This keeps renewals unambiguous: one buyer email maps to exactly one license, so
 support never has to disambiguate `license_id`s. A new person needs a different
@@ -193,7 +205,7 @@ purchase email. To renew, extend the existing license (see below). To force a
 second code past the check (rare), add `--force`:
 
 ```bash
-npm run codes:issue -- --plan PERSONAL_YEARLY --email buyer@example.com --force
+npm run codes:issue -- --plan ENTERPRISE_MONTHLY --email buyer@example.com --force
 ```
 
 Refusals print a Chinese/English reason to stderr and exit non-zero, so scripts
@@ -204,7 +216,7 @@ the conflict-check SQL for inspection.
 Use `--dry-run` to inspect the SQL without touching D1:
 
 ```bash
-npm run codes:issue -- --plan PERSONAL_YEARLY --email buyer@example.com --dry-run
+npm run codes:issue -- --plan ENTERPRISE_MONTHLY --email buyer@example.com --dry-run
 ```
 
 To pre-generate stock manually instead, use `codes:generate-paid`, then execute
@@ -222,7 +234,7 @@ After a customer renews, do not issue a second activation code. Extend the
 existing license directly by purchase email and new plan:
 
 ```bash
-npm run licenses:renew -- --plan PERSONAL_YEARLY --email buyer@example.com
+npm run licenses:renew -- --plan ENTERPRISE_MONTHLY --email buyer@example.com
 ```
 
 Because one email maps to exactly one license, renewal is keyed by purchase

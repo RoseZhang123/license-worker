@@ -3,7 +3,6 @@ import { randomBytes } from "node:crypto";
 
 const PLAN_DEFS = {
   PERSONAL_MONTHLY: { prefix: "AE-PM", mode: "consumer" },
-  PERSONAL_YEARLY: { prefix: "AE-PY", mode: "consumer" },
   ENTERPRISE_MONTHLY: { prefix: "AE-EM", mode: "enterprise" },
   ENTERPRISE_YEARLY: { prefix: "AE-EY", mode: "enterprise" }
 };
@@ -11,12 +10,14 @@ const PLAN_DEFS = {
 function usage() {
   console.error([
     "Usage:",
-    "  node scripts/issue-unused-code.js --plan PERSONAL_YEARLY --email buyer@example.com",
+    "  node scripts/issue-unused-code.js --plan ENTERPRISE_MONTHLY --email buyer@example.com",
     "",
     "Policy: one email = one plan / one license.",
     "  Before issuing, the email is checked. Issue is refused (non-zero exit) when the",
     "  email already has an active license (any plan) or an unused code for a different",
     "  plan. Use `npm run licenses:renew` to renew, or a different email for a new person.",
+    "  Exception: issuing an ENTERPRISE plan ignores the email's PERSONAL (trial) records,",
+    "  so a trial user can upgrade to enterprise with the same email.",
     "",
     "Behavior:",
     "  1. Return an unused code already bound to this email + SAME plan if one exists.",
@@ -149,7 +150,17 @@ function parseWranglerJsonRows(output) {
 }
 
 // 根据冲突行判定是否拒绝发码。返回 { blocked, message }。
-function evaluateEmailConflicts(rows, { plan, email }) {
+// 个人版是给机构的 3 天试用（2026-12-01）：试用过的邮箱买企业版是主要成交路径，
+// 所以发企业版码时不把该邮箱的个人版记录（试用 license / 已用码 / 未用码）当冲突。
+// 续费脚本按 mode 找 license，企业版和个人版不会混，一邮箱续费仍无歧义。
+function isPersonalPlan(plan) {
+  return String(plan || "").startsWith("PERSONAL_");
+}
+
+function evaluateEmailConflicts(allRows, { plan, email }) {
+  const upgradingToEnterprise = PLAN_DEFS[plan]?.mode === "enterprise";
+  const trialRows = upgradingToEnterprise ? allRows.filter((r) => isPersonalPlan(r.plan)) : [];
+  const rows = upgradingToEnterprise ? allRows.filter((r) => !isPersonalPlan(r.plan)) : allRows;
   const activeLicenses = rows.filter((r) => r.kind === "active_license");
   const otherPlanCodes = rows.filter((r) => r.kind === "other_plan_code");
   const usedCodes = rows.filter((r) => r.kind === "used_code");
@@ -192,6 +203,17 @@ function evaluateEmailConflicts(rows, { plan, email }) {
     };
   }
 
+  if (trialRows.length) {
+    return {
+      blocked: false,
+      message: [
+        `该邮箱 ${email} 有个人版（试用）记录，按「个人版升级到企业版」放行发 ${plan} 码。`,
+        ...trialRows.map((r) => `  - ${r.kind}: plan=${r.plan}, ref=${r.ref}, status=${r.status}`),
+        "个人版 license 不做处理，激活企业版后扩展改用企业版，个人版到期自然失效。"
+      ].join("\n")
+    };
+  }
+
   return { blocked: false, message: "" };
 }
 
@@ -225,6 +247,7 @@ function enforceOneEmailOnePlan(options) {
     console.error("如确需绕过,重跑并加 --force。");
     process.exit(2);
   }
+  if (verdict.message) console.error(verdict.message);
 }
 
 function buildReserveExistingSql({ plan, mode, email, note }) {

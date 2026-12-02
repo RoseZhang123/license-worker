@@ -1,8 +1,8 @@
 import { execFileSync } from "node:child_process";
 
 const PLAN_DEFS = {
-  PERSONAL_MONTHLY: { mode: "consumer", months: 1 },
-  PERSONAL_YEARLY: { mode: "consumer", months: 12 },
+  // 个人版是 3 天试用（与 worker addPlanPeriod 一致）；个人版年付已取消（2026-12-01）
+  PERSONAL_MONTHLY: { mode: "consumer", days: 3 },
   ENTERPRISE_MONTHLY: { mode: "enterprise", months: 1 },
   ENTERPRISE_YEARLY: { mode: "enterprise", months: 12 }
 };
@@ -10,7 +10,7 @@ const PLAN_DEFS = {
 function usage() {
   console.error([
     "Usage:",
-    "  node scripts/renew-license.js --plan PERSONAL_YEARLY --email buyer@example.com",
+    "  node scripts/renew-license.js --plan ENTERPRISE_MONTHLY --email buyer@example.com",
     "",
     "Behavior:",
     "  Extends the customer's existing license directly in D1.",
@@ -88,7 +88,7 @@ function buildRenewSql(options, planDef) {
     mode: planDef.mode,
     licenseId: options.licenseId
   });
-  const interval = `+${planDef.months} months`;
+  const interval = planDef.days ? `+${planDef.days} days` : `+${planDef.months} months`;
 
   return `
 UPDATE licenses

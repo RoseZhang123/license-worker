@@ -230,7 +230,18 @@ function addCalendarMonths(date, months) {
   return next;
 }
 
+function addDays(date, days) {
+  return new Date(date.getTime() + Number(days || 0) * 24 * 60 * 60 * 1000);
+}
+
+// 个人版（PERSONAL_MONTHLY）是机构试用：从激活起 3 天（2026-12-01 用户拍板；同日由 7 天缩到 3 天）。
+// plan id 不改名：已发出的码、扩展的套餐显示都按这个 id 认。
+const PERSONAL_TRIAL_DAYS = 3;
+
 function addPlanPeriod(date, plan) {
+  if (String(plan || "") === "PERSONAL_MONTHLY") {
+    return addDays(date, PERSONAL_TRIAL_DAYS);
+  }
   if (String(plan || "").endsWith("_YEARLY")) {
     return addCalendarMonths(date, 12);
   }
