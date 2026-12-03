@@ -276,10 +276,12 @@ test("trial ends at 23:59:59 local time on the 3rd day after activation", () => 
     "2026-12-05T04:59:59.000Z"
   );
   // 没带 / 不合法的时区 → 按东八区
-  for (const bad of [undefined, null, "", "abc", 9999, 1.5]) {
+  for (const bad of [undefined, null, "", "  ", " 60 ", "-480", true, [], "abc", 9999, -841, 1.5, NaN]) {
     assert.equal(__TEST_HOOKS__.normalizeTzOffset(bad), -480);
   }
   assert.equal(__TEST_HOOKS__.normalizeTzOffset(0), 0);
+  assert.equal(__TEST_HOOKS__.normalizeTzOffset(-840), -840);
+  assert.equal(__TEST_HOOKS__.normalizeTzOffset(720), 720);
 });
 
 test("activate uses the client's timezone offset for the trial end", async () => {

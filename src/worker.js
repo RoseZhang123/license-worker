@@ -240,11 +240,11 @@ const PERSONAL_TRIAL_DAYS = 3;
 const DEFAULT_TZ_OFFSET_MINUTES = -480;
 
 function normalizeTzOffset(value) {
-  const n = Number(value);
-  if (value === null || value === undefined || value === "" || !Number.isInteger(n) || n < -840 || n > 720) {
+  // 只认 JSON 数字（扩展发的是 getTimezoneOffset 的整数）；"  "、true、[] 这类会被 Number() 当成 0/1，不能放过
+  if (typeof value !== "number" || !Number.isInteger(value) || value < -840 || value > 720) {
     return DEFAULT_TZ_OFFSET_MINUTES;
   }
-  return n;
+  return value;
 }
 
 function endOfLocalDayAfter(date, days, tzOffsetMinutes) {
