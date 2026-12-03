@@ -230,17 +230,34 @@ function addCalendarMonths(date, months) {
   return next;
 }
 
-function addDays(date, days) {
-  return new Date(date.getTime() + Number(days || 0) * 24 * 60 * 60 * 1000);
-}
-
 // 个人版（PERSONAL_MONTHLY）是机构试用：从激活起 3 天（2026-12-01 用户拍板；同日由 7 天缩到 3 天）。
 // plan id 不改名：已发出的码、扩展的套餐显示都按这个 id 认。
 const PERSONAL_TRIAL_DAYS = 3;
 
-function addPlanPeriod(date, plan) {
+// 试用算「激活当天剩下的时间 + 3 个整天」，到用户当地第 3 天 23:59:59 结束（2026-12-02 用户拍板）：
+// 12 月 1 日中午激活 → 12 月 4 日 23:59:59（当地时间）。
+// 扩展激活时带 tz_offset_minutes（= Date#getTimezoneOffset，东八区是 -480）；没带或不合法按东八区算（客户基本在国内）。
+const DEFAULT_TZ_OFFSET_MINUTES = -480;
+
+function normalizeTzOffset(value) {
+  // 只认 JSON 数字（扩展发的是 getTimezoneOffset 的整数）；"  "、true、[] 这类会被 Number() 当成 0/1，不能放过
+  if (typeof value !== "number" || !Number.isInteger(value) || value < -840 || value > 720) {
+    return DEFAULT_TZ_OFFSET_MINUTES;
+  }
+  return value;
+}
+
+function endOfLocalDayAfter(date, days, tzOffsetMinutes) {
+  const offsetMs = normalizeTzOffset(tzOffsetMinutes) * 60 * 1000;
+  // 先把时刻换成当地的「墙上时间」（用 UTC 字段承载），取日期、加天数、到当天最后一秒，再换回真实时刻。
+  const local = new Date(date.getTime() - offsetMs);
+  const nextLocalMidnight = Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), local.getUTCDate() + Number(days || 0) + 1);
+  return new Date(nextLocalMidnight - 1000 + offsetMs);
+}
+
+function addPlanPeriod(date, plan, tzOffsetMinutes) {
   if (String(plan || "") === "PERSONAL_MONTHLY") {
-    return addDays(date, PERSONAL_TRIAL_DAYS);
+    return endOfLocalDayAfter(date, PERSONAL_TRIAL_DAYS, tzOffsetMinutes);
   }
   if (String(plan || "").endsWith("_YEARLY")) {
     return addCalendarMonths(date, 12);
@@ -342,7 +359,7 @@ async function activateLicense(request, env) {
   }
 
   const activatedAt = new Date();
-  const expiresAt = addPlanPeriod(activatedAt, activation.plan);
+  const expiresAt = addPlanPeriod(activatedAt, activation.plan, body?.tz_offset_minutes);
   const licenseId = `lic_${crypto.randomUUID()}`;
 
   const update = await env.DB.prepare(
@@ -646,6 +663,7 @@ export default {
 export const __TEST_HOOKS__ = {
   addCalendarMonths,
   addPlanPeriod,
+  normalizeTzOffset,
   normalizeCode,
   normalizeDeviceId,
   normalizeEmail,

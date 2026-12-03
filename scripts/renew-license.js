@@ -89,6 +89,11 @@ function buildRenewSql(options, planDef) {
     licenseId: options.licenseId
   });
   const interval = planDef.days ? `+${planDef.days} days` : `+${planDef.months} months`;
+  // 试用（按天）已过期再续：从现在起算，到东八区第 N 天 23:59:59 结束，和激活时的算法一致
+  // （续费脚本不知道用户时区，按国内算）。未过期的接着原到期时间加天数，原本就是当地一天的最后一秒。
+  const expiredBase = planDef.days
+    ? `datetime('now', '+8 hours', 'start of day', '+${planDef.days + 1} days', '-1 second', '-8 hours')`
+    : `datetime('now', ${sqlString(interval)})`;
 
   return `
 UPDATE licenses
@@ -99,7 +104,7 @@ SET
     CASE
       WHEN datetime(expires_at) > datetime('now')
       THEN datetime(expires_at, ${sqlString(interval)})
-      ELSE datetime('now', ${sqlString(interval)})
+      ELSE ${expiredBase}
     END
   ),
   status = 'active'

@@ -243,9 +243,10 @@ test("plan period: personal is a 3-day trial, enterprise uses calendar month / y
   const jan31 = new Date("2026-01-31T12:00:00.000Z");
   const leapDay = new Date("2024-02-29T12:00:00.000Z");
 
+  // 试用到当地第 3 天 23:59:59：默认东八区，1 月 31 日 20:00（北京）激活 → 2 月 3 日 23:59:59（北京）= 15:59:59Z
   assert.equal(
     __TEST_HOOKS__.addPlanPeriod(jan31, "PERSONAL_MONTHLY").toISOString(),
-    "2026-02-03T12:00:00.000Z"
+    "2026-02-03T15:59:59.000Z"
   );
   assert.equal(
     __TEST_HOOKS__.addPlanPeriod(jan31, "ENTERPRISE_MONTHLY").toISOString(),
@@ -255,6 +256,44 @@ test("plan period: personal is a 3-day trial, enterprise uses calendar month / y
     __TEST_HOOKS__.addPlanPeriod(leapDay, "ENTERPRISE_YEARLY").toISOString(),
     "2025-02-28T12:00:00.000Z"
   );
+});
+
+test("trial ends at 23:59:59 local time on the 3rd day after activation", () => {
+  // 12 月 1 日中午（北京）激活 → 12 月 4 日 23:59:59（北京）
+  const noonBeijing = new Date("2026-12-01T04:00:00.000Z");
+  assert.equal(
+    __TEST_HOOKS__.addPlanPeriod(noonBeijing, "PERSONAL_MONTHLY", -480).toISOString(),
+    "2026-12-04T15:59:59.000Z"
+  );
+  // 北京 12 月 2 日凌晨 1 点（UTC 仍是 12 月 1 日）按当地日期算 → 12 月 5 日 23:59:59
+  assert.equal(
+    __TEST_HOOKS__.addPlanPeriod(new Date("2026-12-01T17:00:00.000Z"), "PERSONAL_MONTHLY", -480).toISOString(),
+    "2026-12-05T15:59:59.000Z"
+  );
+  // 纽约（UTC-5，offset 300）12 月 1 日 23:00 激活 → 12 月 4 日 23:59:59 纽约 = 12 月 5 日 04:59:59Z
+  assert.equal(
+    __TEST_HOOKS__.addPlanPeriod(new Date("2026-12-02T04:00:00.000Z"), "PERSONAL_MONTHLY", 300).toISOString(),
+    "2026-12-05T04:59:59.000Z"
+  );
+  // 没带 / 不合法的时区 → 按东八区
+  for (const bad of [undefined, null, "", "  ", " 60 ", "-480", true, [], "abc", 9999, -841, 1.5, NaN]) {
+    assert.equal(__TEST_HOOKS__.normalizeTzOffset(bad), -480);
+  }
+  assert.equal(__TEST_HOOKS__.normalizeTzOffset(0), 0);
+  assert.equal(__TEST_HOOKS__.normalizeTzOffset(-840), -840);
+  assert.equal(__TEST_HOOKS__.normalizeTzOffset(720), 720);
+});
+
+test("activate uses the client's timezone offset for the trial end", async () => {
+  const db = new FakeD1();
+  db.addCode("AEPMTZ000001", { plan: "PERSONAL_MONTHLY", buyer_email: "student@example.com" });
+  const body = await readJson(await worker.fetch(post("/api/license/activate", {
+    code: "AEPMTZ000001",
+    email: "student@example.com",
+    tz_offset_minutes: 0
+  }), env(db)));
+  assert.equal(body.ok, true);
+  assert.match(body.license.expires_at, /T23:59:59\.000Z$/);
 });
 
 test("activate redeems an unused code and creates an email-bound license", async () => {
@@ -457,6 +496,7 @@ test("renew-license dry-run extends licenses without consuming activation codes"
   assert.match(output, /mode = 'consumer'/);
   assert.match(output, /license_id = 'lic_target'/);
   assert.match(output, /\+3 days/);
+  assert.match(output, /'\+8 hours', 'start of day', '\+4 days', '-1 second', '-8 hours'/);
   assert.match(output, /WHEN datetime\(expires_at\) > datetime\('now'\)/);
   assert.doesNotMatch(output, /UPDATE activation_codes/);
 });
